@@ -265,6 +265,9 @@ h3 { margin: 0 0 10px; font-size: 14px; text-shadow: 0 1px #fff; }
 
 /* Схема маршрута: вертикальная линия с точками-станциями */
 .route { margin: 6px 0 0 6px; }
+.route-variant { margin: 16px 0 4px 18px; color: #555; font-size: 12px; font-weight: 600; }
+.route-source { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 8px 20px; font-size: 11px; }
+.route-source a { color: #555; text-decoration: underline; }
 .st {
   display: flex; align-items: center; gap: 12px;
   position: relative;
@@ -566,6 +569,8 @@ body.mode-dark:not(.theme-golden) .dlg {
 body.mode-dark:not(.theme-golden) .side { background: #252c36ed; border-color: #ffffff2a; }
 body.mode-dark:not(.theme-golden) .side h4,
 body.mode-dark:not(.theme-golden) .hint,
+body.mode-dark:not(.theme-golden) .route-variant,
+body.mode-dark:not(.theme-golden) .route-source a,
 body.mode-dark:not(.theme-golden) .sub,
 body.mode-dark:not(.theme-golden) .meta { color: #b9c1cc; }
 body.mode-dark:not(.theme-golden) .side button { color: #f2f4f7; }
@@ -1065,6 +1070,11 @@ const TEXTS = {
     infoDbSource: "Источник: Deutsche Bahn",
     back: "‹ Назад",
     tapStation: "нажмите на станцию",
+    pathVariant: "Вариант маршрута",
+    stopSource: "Расписание DELFI / GTFS.DE, снимок от 28.11.2026",
+    s13PlanNote: "Показана целевая схема S13 целиком; участки продления вводятся поэтапно.",
+    s13SourceVrs: "Схема S-Bahn VRS 2026",
+    s13SourceDb: "Проект продления S13 Deutsche Bahn",
     // Четыре варианта выбора (по порядку: 0, 1, 2, 3)
     options: ["Контролёр есть", "Контролёра нет", "Был, когда я зашёл", "Был, когда я вышел"],
     cancel: "Отмена",
@@ -1141,6 +1151,11 @@ const TEXTS = {
     infoDbSource: "Source: Deutsche Bahn",
     back: "‹ Back",
     tapStation: "tap a station",
+    pathVariant: "Route variant",
+    stopSource: "DELFI / GTFS.DE timetable snapshot: 28 Nov 2026",
+    s13PlanNote: "The full planned S13 alignment is shown; the extension is being opened in stages.",
+    s13SourceVrs: "VRS S-Bahn map 2026",
+    s13SourceDb: "Deutsche Bahn S13 extension project",
     options: ["Inspector present", "No inspector", "Was there when I got on", "Was there when I got off"],
     cancel: "Cancel",
     feedTitle: "Reports from everyone",
@@ -1214,6 +1229,11 @@ const TEXTS = {
     infoDbSource: "Quelle: Deutsche Bahn",
     back: "‹ Zurück",
     tapStation: "Station antippen",
+    pathVariant: "Streckenvariante",
+    stopSource: "Fahrplanstand DELFI / GTFS.DE: 28.11.2026",
+    s13PlanNote: "Der geplante S13-Gesamtverlauf ist dargestellt; die Verlängerung wird abschnittsweise in Betrieb genommen.",
+    s13SourceVrs: "VRS-S-Bahn-Plan 2026",
+    s13SourceDb: "Deutsche-Bahn-Projekt S13-Ausbau",
     options: ["Kontrolleur da", "Kein Kontrolleur", "War da, als ich einstieg", "War da, als ich ausstieg"],
     cancel: "Abbrechen",
     feedTitle: "Meldungen aller Nutzer",
@@ -1435,9 +1455,16 @@ function drawSidebar() {
   }
 }
 
-// «Откуда → куда»: берём первую и последнюю станцию из списка "А,Б,В,Г"
+// Развилки одной линии отделяются символом |; каждая ветка хранит свой список остановок.
+function stationPaths(stationsText) {
+  return stationsText.split("|")
+    .map(function (path) { return path.split(",").map(function (station) { return station.trim(); }).filter(Boolean); })
+    .filter(function (path) { return path.length > 0; });
+}
+
+// «Откуда → куда»: показываем конечные станции первого полного варианта.
 function fromTo(stationsText) {
-  const list = stationsText.split(",");
+  const list = stationPaths(stationsText)[0] || [];
   return list[0] + " → " + list[list.length - 1];
 }
 
@@ -1522,22 +1549,39 @@ function drawPane() {
   const heading = makeEl("h3", 0, currentLine + " · " + fromTo(stationsText) + " — " + x.tapStation);
   heading.style.marginTop = "10px";
   pane.append(heading);
-
-  const route = makeEl("div", "route");
-  route.style.setProperty("--c", lineColor(currentLine)); // цвет линии на схеме
-
-  for (const station of stationsText.split(",")) {
-    const row = makeEl("div", "st");
-    row.append(makeEl("i", "pt"), makeEl("span", 0, station));
-
-    // Если на станции есть свежая запись — рисуем цветную метку справа
-    const last = latestReport(currentArea + " " + currentLine + "|" + station);
-    if (last) row.append(makeEl("span", "tag t" + last.o, x.options[last.o]));
-
-    row.onclick = function () { openChoice(currentArea + " " + currentLine, station); };
-    route.append(row);
+  if (currentArea === "Köln" && currentLine === "S13") {
+    pane.append(makeEl("p", "hint", x.s13PlanNote));
   }
-  pane.append(route);
+
+  const paths = stationPaths(stationsText);
+  paths.forEach(function (path, pathIndex) {
+    if (paths.length > 1) pane.append(makeEl("h4", "route-variant", x.pathVariant + " " + (pathIndex + 1)));
+    const route = makeEl("div", "route");
+    route.style.setProperty("--c", lineColor(currentLine)); // цвет линии на схеме
+    for (const station of path) {
+      const row = makeEl("div", "st");
+      row.append(makeEl("i", "pt"), makeEl("span", 0, station));
+
+      // Если на станции есть свежая запись — рисуем цветную метку справа
+      const last = latestReport(currentArea + " " + currentLine + "|" + station);
+      if (last) row.append(makeEl("span", "tag t" + last.o, x.options[last.o]));
+
+      row.onclick = function () { openChoice(currentArea + " " + currentLine, station); };
+      route.append(row);
+    }
+    pane.append(route);
+  });
+
+  const sources = makeEl("div", "route-source");
+  if (currentArea === "Köln" && currentLine === "S13") {
+    sources.append(
+      makeExternalLink(x.s13SourceVrs, "https://www.vrs.de/fileadmin/02_Verbindungen/Liniennetz/Schienen-_und_Busnetzplaene/SBahnNetz2026.pdf"),
+      makeExternalLink(x.s13SourceDb, "https://bahnknoten-koeln.deutschebahn.com/db/ausbau-s-13.html")
+    );
+  } else {
+    sources.append(makeExternalLink(x.stopSource, "https://www.gtfs.de/en/feeds/"));
+  }
+  pane.append(sources);
 }
 
 function makeExternalLink(label, href, className) {
